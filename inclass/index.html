@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#17243a">
+<title>InClass — Student Attendance</title>
+<style>
+:root{--bg:#17243a;--panel:#1f3150;--line:#33496e;--text:#eaf0fa;--mute:#9db0cf;--ok:#3ecf8e;--bad:#ff6b6b;--late:#f5b83d;--acc:#5aa9ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:20px 16px 60px}
+h1{margin:0;font-size:28px}h2{margin:0 0 12px;font-size:18px}
+.sub{color:var(--mute);margin:2px 0 16px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+button,input,textarea{font:inherit;color:var(--text)}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.p{background:var(--acc);color:#0b1a30;border-color:var(--acc);font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input,textarea{background:#12203a;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+.stat{background:var(--panel);border-radius:10px;padding:10px 12px}.stat b{display:block;font-size:24px}.stat span{color:var(--mute);font-size:13px}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
+section{background:var(--panel);border-radius:12px;padding:16px;margin-bottom:16px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;color:var(--mute);font-weight:500;font-size:13px;border-bottom:1px solid var(--line);padding:6px}
+td{padding:6px;border-bottom:1px solid var(--line)}
+.sbtn{padding:4px 9px;font-size:13px;margin-right:4px}
+.sbtn.on.Present{background:var(--ok);color:#06241a;border-color:var(--ok)}
+.sbtn.on.Absent{background:var(--bad);color:#2a0808;border-color:var(--bad)}
+.sbtn.on.Late{background:var(--late);color:#2a1d02;border-color:var(--late)}
+.x{color:var(--mute);padding:4px 8px}
+.add{display:flex;gap:8px;margin-top:12px}.add input{flex:1}
+textarea{width:100%;min-height:90px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;resize:vertical}
+.res{overflow-x:auto;margin-top:10px;font-size:13px}.res td,.res th{white-space:nowrap}
+.err{color:var(--bad);margin-top:10px;font-family:ui-monospace,monospace;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips button{font-size:12px;padding:4px 9px}
+.note{color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>InClass</h1>
+  <p class="sub">Simple, organized student attendance — stored in a SQLite database in your browser.</p>
+  <div class="bar">
+    <label>Date <input type="date" id="date"></label>
+    <button class="p" id="allP">✓ Mark all present</button>
+    <button id="csv">⬇ Export attendance CSV</button>
+  </div>
+  <div class="stats">
+    <div class="stat"><b id="sT">0</b><span>Total students</span></div>
+    <div class="stat"><b id="sP">0</b><span>Present</span></div>
+    <div class="stat"><b id="sA">0</b><span>Absent</span></div>
+    <div class="stat"><b id="sL">0</b><span>Late</span></div>
+  </div>
+  <div class="grid">
+    <section>
+      <h2>Student roster</h2>
+      <table><thead><tr><th>Student</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="add"><input id="name" placeholder="Student name" maxlength="80"><button class="p" id="add">＋ Add</button></div>
+      <p class="note" id="status">Loading SQLite…</p>
+    </section>
+    <section>
+      <h2>Today's attendance</h2>
+      <p>Marked <b id="mk">0 / 0</b></p>
+      <p>Attendance rate <b id="rt">—</b></p>
+      <p>Unmarked <b id="um">0</b></p>
+      <h2 style="margin-top:20px">Quick actions</h2>
+      <div style="display:grid;gap:8px">
+        <button id="allA">Mark everyone absent</button>
+        <button id="reset">Reset today's statuses</button>
+        <button id="rmAll">Remove all students</button>
+      </div>
+    </section>
+  </div>
+  <section>
+    <h2>SQL console</h2>
+    <p class="note">Tables: <code>students(id, name)</code> and <code>attendance(student_id, date, status)</code>. Press Ctrl+Enter to run.</p>
+    <div class="chips" id="chips"></div>
+    <textarea id="sql" spellcheck="false"></textarea>
+    <div class="bar" style="margin:8px 0 0"><button class="p" id="run">Run query</button><button id="dlSql">⬇ Download .sql</button><button id="dlDb">⬇ Download .db</button></div>
+    <div id="out"></div>
+  </section>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script>
+const CDN='https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/', KEY='inclass_sqlite_v1';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let db;
+const localDate=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+$('#date').value=localDate();
+const day=()=>$('#date').value||localDate();
+
+function rows(sql,p=[]){const st=db.prepare(sql);st.bind(p);const r=[];while(st.step())r.push(st.getAsObject());st.free();return r}
+function save(){try{const u=db.export();let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));localStorage.setItem(KEY,btoa(s))}catch(e){$('#status').textContent='Could not save to browser storage.'}}
+function load(){try{const b=localStorage.getItem(KEY);if(b)return Uint8Array.from(atob(b),c=>c.charCodeAt(0))}catch(e){}return null}
+
+function render(){
+  const d=day(),list=rows('SELECT s.id,s.name,a.status FROM students s LEFT JOIN attendance a ON a.student_id=s.id AND a.date=? ORDER BY s.name',[d]);
+  $('#rows').innerHTML=list.length?list.map(r=>`<tr><td>${esc(r.name)}</td><td>${['Present','Absent','Late'].map(s=>`<button class="sbtn ${s}${r.status===s?' on':''}" data-id="${r.id}" data-s="${s}">${s}</button>`).join('')}</td><td><button class="x" data-del="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></td></tr>`).join(''):'<tr><td colspan="3" class="note">No students yet. Add one below.</td></tr>';
+  const n=k=>list.filter(r=>r.status===k).length,T=list.length,P=n('Present'),A=n('Absent'),L=n('Late'),M=P+A+L;
+  $('#sT').textContent=T;$('#sP').textContent=P;$('#sA').textContent=A;$('#sL').textContent=L;
+  $('#mk').textContent=M+' / '+T;$('#um').textContent=T-M;$('#rt').textContent=M?Math.round((P+L)/M*100)+'%':'—';
+}
+function exec(sql,p=[]){db.run(sql,p);save();render()}
+
+$('#rows').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.s)exec('INSERT OR REPLACE INTO attendance VALUES(?,?,?)',[+b.dataset.id,day(),b.dataset.s]);
+  if(b.dataset.del){db.run('DELETE FROM attendance WHERE student_id=?',[+b.dataset.del]);exec('DELETE FROM students WHERE id=?',[+b.dataset.del])}
+};
+$('#add').onclick=()=>{const n=$('#name').value.trim();if(!n)return;exec('INSERT INTO students(name) VALUES(?)',[n]);$('#name').value='';$('#name').focus()};
+$('#name').onkeydown=e=>{if(e.key==='Enter')$('#add').click()};
+$('#date').onchange=render;
+$('#allP').onclick=()=>exec("INSERT OR REPLACE INTO attendance SELECT id,?,'Present' FROM students",[day()]);
+$('#allA').onclick=()=>exec("INSERT OR REPLACE INTO attendance SELECT id,?,'Absent' FROM students",[day()]);
+$('#reset').onclick=()=>exec('DELETE FROM attendance WHERE date=?',[day()]);
+$('#rmAll').onclick=()=>{if(confirm('Remove all students and their attendance?')){db.run('DELETE FROM attendance');exec('DELETE FROM students')}};
+
+function dl(name,data,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3)}
+$('#csv').onclick=()=>{
+  const r=rows('SELECT s.name,a.date,a.status FROM attendance a JOIN students s ON s.id=a.student_id ORDER BY a.date,s.name');
+  dl('attendance.csv',['Student,Date,Status',...r.map(x=>[x.name,x.date,x.status].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','))].join('\n'),'text/csv');
+};
+$('#dlDb').onclick=()=>dl('inclass.db',db.export(),'application/x-sqlite3');
+$('#dlSql').onclick=()=>{
+  const q=v=>"'"+String(v).replace(/'/g,"''")+"'";
+  const out=['CREATE TABLE students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);','CREATE TABLE attendance(student_id INTEGER NOT NULL REFERENCES students(id), date TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'Present\',\'Absent\',\'Late\')), PRIMARY KEY(student_id,date));'];
+  rows('SELECT * FROM students').forEach(r=>out.push(`INSERT INTO students VALUES(${r.id},${q(r.name)});`));
+  rows('SELECT * FROM attendance').forEach(r=>out.push(`INSERT INTO attendance VALUES(${r.student_id},${q(r.date)},${q(r.status)});`));
+  dl('inclass.sql',out.join('\n'),'text/plain');
+};
+
+const PRESETS={
+ 'Today':"SELECT s.name, COALESCE(a.status,'Unmarked') AS status\nFROM students s LEFT JOIN attendance a ON a.student_id=s.id AND a.date=date('now','localtime')\nORDER BY s.name;",
+ 'Rate per student':"SELECT s.name, COUNT(a.date) AS days,\n  ROUND(100.0*SUM(a.status IN ('Present','Late'))/COUNT(a.date),1) AS rate_pct\nFROM students s JOIN attendance a ON a.student_id=s.id\nGROUP BY s.id ORDER BY rate_pct;",
+ 'Most absences':"SELECT s.name, COUNT(*) AS absences FROM attendance a\nJOIN students s ON s.id=a.student_id\nWHERE a.status='Absent' GROUP BY s.id ORDER BY absences DESC;",
+ 'Daily summary':"SELECT date, SUM(status='Present') AS present, SUM(status='Absent') AS absent, SUM(status='Late') AS late\nFROM attendance GROUP BY date ORDER BY date DESC;"
+};
+$('#chips').innerHTML=Object.keys(PRESETS).map(k=>`<button data-k="${k}">${k}</button>`).join('');
+$('#chips').onclick=e=>{const k=e.target.dataset.k;if(k){$('#sql').value=PRESETS[k];runSql()}};
+function runSql(){
+  const out=$('#out');
+  try{
+    const res=db.exec($('#sql').value);save();render();
+    if(!res.length){out.innerHTML='<p class="note">Done. No rows returned.</p>';return}
+    const r=res[res.length-1];
+    out.innerHTML=`<div class="res"><table><thead><tr>${r.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.values.map(v=>'<tr>'+v.map(x=>`<td>${esc(x)}</td>`).join('')+'</tr>').join('')}</tbody></table></div><p class="note">${r.values.length} row(s)</p>`;
+  }catch(e){out.innerHTML=`<div class="err">${esc(e.message)}</div>`}
+}
+$('#run').onclick=runSql;
+$('#sql').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')runSql()};
+$('#sql').value=PRESETS['Daily summary'];
+
+if(typeof initSqlJs!=='function'){$('#status').textContent='Could not load SQLite (sql.js). Check your internet connection.'}
+else initSqlJs({locateFile:f=>CDN+f}).then(SQL=>{
+  const saved=load();db=saved?new SQL.Database(saved):new SQL.Database();
+  db.run(`CREATE TABLE IF NOT EXISTS students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS attendance(student_id INTEGER NOT NULL REFERENCES students(id), date TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('Present','Absent','Late')), PRIMARY KEY(student_id,date));`);
+  save();render();$('#status').textContent='Tip: attendance is saved automatically in this browser (SQLite).';
+}).catch(e=>{$('#status').textContent='SQLite failed to start: '+e.message});
+</script>
+</body>
+</html>
