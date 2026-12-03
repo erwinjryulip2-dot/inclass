@@ -13,11 +13,11 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-ap
 h1{margin:0;font-size:28px}h2{margin:0 0 12px;font-size:18px}
 .sub{color:var(--mute);margin:2px 0 16px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
-button,input,textarea{font:inherit;color:var(--text)}
+button,select,input,textarea{font:inherit;color:var(--text)}
 button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
 button:hover{border-color:var(--acc)}button.p{background:var(--acc);color:#0b1a30;border-color:var(--acc);font-weight:600}
-button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-input,textarea{background:#12203a;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+select,input,textarea{background:#12203a;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
 .stat{background:var(--panel);border-radius:10px;padding:10px 12px}.stat b{display:block;font-size:24px}.stat span{color:var(--mute);font-size:13px}
 .grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}
@@ -44,6 +44,9 @@ textarea{width:100%;min-height:90px;font-family:ui-monospace,Menlo,Consolas,mono
   <h1>InClass</h1>
   <p class="sub">Simple, organized student attendance — stored in a SQLite database in your browser.</p>
   <div class="bar">
+    <label>Section <select id="sec"></select></label>
+    <button id="addSec">＋ New section</button>
+    <button id="delSec">Delete section</button>
     <label>Date <input type="date" id="date"></label>
     <button class="p" id="allP">✓ Mark all present</button>
     <button id="csv">⬇ Export attendance CSV</button>
@@ -76,7 +79,7 @@ textarea{width:100%;min-height:90px;font-family:ui-monospace,Menlo,Consolas,mono
   </div>
   <section>
     <h2>SQL console</h2>
-    <p class="note">Tables: <code>students(id, name)</code> and <code>attendance(student_id, date, status)</code>. Press Ctrl+Enter to run.</p>
+    <p class="note">Tables: <code>sections(id, name)</code>, <code>students(id, name, section_id)</code> and <code>attendance(student_id, date, status)</code>. Press Ctrl+Enter to run.</p>
     <div class="chips" id="chips"></div>
     <textarea id="sql" spellcheck="false"></textarea>
     <div class="bar" style="margin:8px 0 0"><button class="p" id="run">Run query</button><button id="dlSql">⬇ Download .sql</button><button id="dlDb">⬇ Download .db</button></div>
@@ -88,7 +91,7 @@ textarea{width:100%;min-height:90px;font-family:ui-monospace,Menlo,Consolas,mono
 const CDN='https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/', KEY='inclass_sqlite_v1';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let db;
+let db,cur=+(()=>{try{return localStorage.getItem('inclass_sec')}catch(e){}})()||0;
 const localDate=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 $('#date').value=localDate();
 const day=()=>$('#date').value||localDate();
@@ -98,7 +101,7 @@ function save(){try{const u=db.export();let s='';for(let i=0;i<u.length;i+=8192)
 function load(){try{const b=localStorage.getItem(KEY);if(b)return Uint8Array.from(atob(b),c=>c.charCodeAt(0))}catch(e){}return null}
 
 function render(){
-  const d=day(),list=rows('SELECT s.id,s.name,a.status FROM students s LEFT JOIN attendance a ON a.student_id=s.id AND a.date=? ORDER BY s.name',[d]);
+  const d=day(),list=rows('SELECT s.id,s.name,a.status FROM students s LEFT JOIN attendance a ON a.student_id=s.id AND a.date=? WHERE s.section_id=? ORDER BY s.name',[d,cur]);
   $('#rows').innerHTML=list.length?list.map(r=>`<tr><td>${esc(r.name)}</td><td>${['Present','Absent','Late'].map(s=>`<button class="sbtn ${s}${r.status===s?' on':''}" data-id="${r.id}" data-s="${s}">${s}</button>`).join('')}</td><td><button class="x" data-del="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></td></tr>`).join(''):'<tr><td colspan="3" class="note">No students yet. Add one below.</td></tr>';
   const n=k=>list.filter(r=>r.status===k).length,T=list.length,P=n('Present'),A=n('Absent'),L=n('Late'),M=P+A+L;
   $('#sT').textContent=T;$('#sP').textContent=P;$('#sA').textContent=A;$('#sL').textContent=L;
@@ -111,30 +114,37 @@ $('#rows').onclick=e=>{
   if(b.dataset.s)exec('INSERT OR REPLACE INTO attendance VALUES(?,?,?)',[+b.dataset.id,day(),b.dataset.s]);
   if(b.dataset.del){db.run('DELETE FROM attendance WHERE student_id=?',[+b.dataset.del]);exec('DELETE FROM students WHERE id=?',[+b.dataset.del])}
 };
-$('#add').onclick=()=>{const n=$('#name').value.trim();if(!n)return;exec('INSERT INTO students(name) VALUES(?)',[n]);$('#name').value='';$('#name').focus()};
+$('#add').onclick=()=>{const n=$('#name').value.trim();if(!n)return;exec('INSERT INTO students(name,section_id) VALUES(?,?)',[n,cur]);$('#name').value='';$('#name').focus()};
 $('#name').onkeydown=e=>{if(e.key==='Enter')$('#add').click()};
 $('#date').onchange=render;
-$('#allP').onclick=()=>exec("INSERT OR REPLACE INTO attendance SELECT id,?,'Present' FROM students",[day()]);
-$('#allA').onclick=()=>exec("INSERT OR REPLACE INTO attendance SELECT id,?,'Absent' FROM students",[day()]);
-$('#reset').onclick=()=>exec('DELETE FROM attendance WHERE date=?',[day()]);
-$('#rmAll').onclick=()=>{if(confirm('Remove all students and their attendance?')){db.run('DELETE FROM attendance');exec('DELETE FROM students')}};
+$('#allP').onclick=()=>exec("INSERT OR REPLACE INTO attendance SELECT id,?,'Present' FROM students WHERE section_id=?",[day(),cur]);
+$('#allA').onclick=()=>exec("INSERT OR REPLACE INTO attendance SELECT id,?,'Absent' FROM students WHERE section_id=?",[day(),cur]);
+$('#reset').onclick=()=>exec('DELETE FROM attendance WHERE date=? AND student_id IN (SELECT id FROM students WHERE section_id=?)',[day(),cur]);
+$('#rmAll').onclick=()=>{if(confirm('Remove all students in this section?')){wipe(cur);render();save()}};
+function wipe(id){db.run('DELETE FROM attendance WHERE student_id IN (SELECT id FROM students WHERE section_id=?)',[id]);db.run('DELETE FROM students WHERE section_id=?',[id])}
+function secs(){const l=rows('SELECT id,name FROM sections ORDER BY name');if(!l.some(x=>x.id===cur))cur=l[0].id;$('#sec').innerHTML=l.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');$('#sec').value=cur}
+$('#sec').onchange=()=>{cur=+$('#sec').value;try{localStorage.setItem('inclass_sec',cur)}catch(e){}render()};
+$('#addSec').onclick=()=>{const n=(prompt('Section name (e.g. Grade 7 - Rizal)')||'').trim();if(!n)return;db.run('INSERT INTO sections(name) VALUES(?)',[n]);cur=rows('SELECT last_insert_rowid() AS i')[0].i;save();secs();render()};
+$('#delSec').onclick=()=>{if(rows('SELECT id FROM sections').length<2){alert('You need at least one section.');return}if(confirm('Delete this section and all its students?')){wipe(cur);db.run('DELETE FROM sections WHERE id=?',[cur]);save();secs();render()}};
 
 function dl(name,data,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3)}
 $('#csv').onclick=()=>{
-  const r=rows('SELECT s.name,a.date,a.status FROM attendance a JOIN students s ON s.id=a.student_id ORDER BY a.date,s.name');
-  dl('attendance.csv',['Student,Date,Status',...r.map(x=>[x.name,x.date,x.status].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','))].join('\n'),'text/csv');
+  const r=rows('SELECT c.name AS section,s.name,a.date,a.status FROM attendance a JOIN students s ON s.id=a.student_id JOIN sections c ON c.id=s.section_id ORDER BY a.date,c.name,s.name');
+  dl('attendance.csv',['Section,Student,Date,Status',...r.map(x=>[x.section,x.name,x.date,x.status].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','))].join('\n'),'text/csv');
 };
 $('#dlDb').onclick=()=>dl('inclass.db',db.export(),'application/x-sqlite3');
 $('#dlSql').onclick=()=>{
   const q=v=>"'"+String(v).replace(/'/g,"''")+"'";
-  const out=['CREATE TABLE students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);','CREATE TABLE attendance(student_id INTEGER NOT NULL REFERENCES students(id), date TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'Present\',\'Absent\',\'Late\')), PRIMARY KEY(student_id,date));'];
-  rows('SELECT * FROM students').forEach(r=>out.push(`INSERT INTO students VALUES(${r.id},${q(r.name)});`));
+  const out=['CREATE TABLE sections(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);','CREATE TABLE students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, section_id INTEGER REFERENCES sections(id));','CREATE TABLE attendance(student_id INTEGER NOT NULL REFERENCES students(id), date TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'Present\',\'Absent\',\'Late\')), PRIMARY KEY(student_id,date));'];
+  rows('SELECT * FROM sections').forEach(r=>out.push(`INSERT INTO sections VALUES(${r.id},${q(r.name)});`));
+  rows('SELECT * FROM students').forEach(r=>out.push(`INSERT INTO students VALUES(${r.id},${q(r.name)},${r.section_id});`));
   rows('SELECT * FROM attendance').forEach(r=>out.push(`INSERT INTO attendance VALUES(${r.student_id},${q(r.date)},${q(r.status)});`));
   dl('inclass.sql',out.join('\n'),'text/plain');
 };
 
 const PRESETS={
- 'Today':"SELECT s.name, COALESCE(a.status,'Unmarked') AS status\nFROM students s LEFT JOIN attendance a ON a.student_id=s.id AND a.date=date('now','localtime')\nORDER BY s.name;",
+ 'Today':"SELECT c.name AS section, s.name, COALESCE(a.status,'Unmarked') AS status\nFROM students s JOIN sections c ON c.id=s.section_id\nLEFT JOIN attendance a ON a.student_id=s.id AND a.date=date('now','localtime')\nORDER BY c.name, s.name;",
+ 'By section':"SELECT c.name AS section, COUNT(DISTINCT s.id) AS students,\n  ROUND(100.0*SUM(a.status IN ('Present','Late'))/COUNT(a.date),1) AS rate_pct\nFROM sections c LEFT JOIN students s ON s.section_id=c.id\nLEFT JOIN attendance a ON a.student_id=s.id\nGROUP BY c.id ORDER BY c.name;",
  'Rate per student':"SELECT s.name, COUNT(a.date) AS days,\n  ROUND(100.0*SUM(a.status IN ('Present','Late'))/COUNT(a.date),1) AS rate_pct\nFROM students s JOIN attendance a ON a.student_id=s.id\nGROUP BY s.id ORDER BY rate_pct;",
  'Most absences':"SELECT s.name, COUNT(*) AS absences FROM attendance a\nJOIN students s ON s.id=a.student_id\nWHERE a.status='Absent' GROUP BY s.id ORDER BY absences DESC;",
  'Daily summary':"SELECT date, SUM(status='Present') AS present, SUM(status='Absent') AS absent, SUM(status='Late') AS late\nFROM attendance GROUP BY date ORDER BY date DESC;"
@@ -157,9 +167,13 @@ $('#sql').value=PRESETS['Daily summary'];
 if(typeof initSqlJs!=='function'){$('#status').textContent='Could not load SQLite (sql.js). Check your internet connection.'}
 else initSqlJs({locateFile:f=>CDN+f}).then(SQL=>{
   const saved=load();db=saved?new SQL.Database(saved):new SQL.Database();
-  db.run(`CREATE TABLE IF NOT EXISTS students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+  db.run(`CREATE TABLE IF NOT EXISTS sections(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, section_id INTEGER REFERENCES sections(id));
   CREATE TABLE IF NOT EXISTS attendance(student_id INTEGER NOT NULL REFERENCES students(id), date TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('Present','Absent','Late')), PRIMARY KEY(student_id,date));`);
-  save();render();$('#status').textContent='Tip: attendance is saved automatically in this browser (SQLite).';
+  if(!rows('PRAGMA table_info(students)').some(c=>c.name==='section_id'))db.run('ALTER TABLE students ADD COLUMN section_id INTEGER');
+  if(!rows('SELECT id FROM sections').length)db.run("INSERT INTO sections(name) VALUES('Section A')");
+  db.run('UPDATE students SET section_id=(SELECT MIN(id) FROM sections) WHERE section_id IS NULL');
+  save();secs();render();$('#status').textContent='Tip: attendance is saved automatically in this browser (SQLite).';
 }).catch(e=>{$('#status').textContent='SQLite failed to start: '+e.message});
 </script>
 </body>
